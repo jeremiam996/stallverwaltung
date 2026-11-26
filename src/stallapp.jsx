@@ -1278,6 +1278,7 @@ function MistScreen({ currentUser, isAdmin, members, mistData, vacations, einste
               const isToday      = k===dkl(today);
               const onVac        = isOnVacationDay(currentUser.id,k,vacations);
               const takenByOther = (mistData[k]||[]).some(id=>id!==currentUser.id);
+              const otherName    = takenByOther ? ((members.find(m=>m.id===(mistData[k]||[]).find(id=>id!==currentUser.id))?.name||"?").split(" ")[0]) : "";
               const locked       = isMistLocked(k);
               const canClick     = !onVac && !takenByOther && !locked;
               const coverNeeded  = !onVac && !checked ? getVacCoverDay(k, vacations, members, currentUser.id) : null;
@@ -1308,7 +1309,7 @@ function MistScreen({ currentUser, isAdmin, members, mistData, vacations, einste
                   {!onVac&&checked&&<div style={{fontSize:8,color:"#fff"}}>✓</div>}
                   {!onVac&&!checked&&coverNeeded==="must"&&<div style={{fontSize:8,color:"#e74c3c",fontWeight:700}}>🔴</div>}
                   {!onVac&&!checked&&coverNeeded==="soft"&&<div style={{fontSize:8,color:"#c8913a"}}>🌴</div>}
-                  {!onVac&&!checked&&!coverNeeded&&takenByOther&&<div style={{fontSize:8,color:"#c0392b"}}>✗</div>}
+                  {!onVac&&!checked&&takenByOther&&<div style={{fontSize:8,color:"#c0392b",fontWeight:600,maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{otherName}</div>}
                   {!onVac&&!checked&&!coverNeeded&&!takenByOther&&locked&&<div style={{fontSize:8,color:"#aaa"}}>🔒</div>}
                 </div>
               );
@@ -1316,7 +1317,7 @@ function MistScreen({ currentUser, isAdmin, members, mistData, vacations, einste
           </div>
           <div style={{display:"flex",flexWrap:"wrap",gap:8,fontSize:10,color:"#aaa",marginTop:6}}>
             <span>✓ = Eingetragen</span>
-            <span style={{color:"#c0392b"}}>✗ = Tag vergeben</span>
+            <span style={{color:"#c0392b"}}>Name = Tag vergeben</span>
             <span>🌴 = Urlaub</span>
             <span style={{color:"#e74c3c",fontWeight:600}}>🔴 = Vertretung nötig</span>
             <span>🔒 = Gesperrt</span>
@@ -1367,7 +1368,7 @@ function MistScreen({ currentUser, isAdmin, members, mistData, vacations, einste
             <div>
               <div style={{fontSize:12,fontWeight:700,color:"#3d2b1f"}}>🗓️ Eintragungsfrist</div>
               <div style={{fontSize:10,color:"#8b6040",marginTop:1}}>
-                {extendedDeadline ? `Verlängert bis ${extendedDeadline}. des Monats` : `Standard: bis 14. des Monats`}
+                {extendedDeadline ? `Verlängert bis ${mistDeadline}.${String(today.getMonth()+1).padStart(2,"0")}.` : `Standard: bis 14. des Monats`}
               </div>
             </div>
             <div style={{...S.row,gap:6}}>
@@ -1377,13 +1378,23 @@ function MistScreen({ currentUser, isAdmin, members, mistData, vacations, einste
                   Zurücksetzen
                 </button>
               )}
-              <button onClick={()=>{
-                const next = extendedDeadline ? Math.min(28, extendedDeadline+7) : 21;
-                setExtendedDeadline(next);
-              }}
-                style={{...S.btn("primary"),padding:"5px 12px",fontSize:11}}>
-                {extendedDeadline ? `+1 Woche (bis ${Math.min(28,extendedDeadline+7)}.)` : "Verlängern"}
-              </button>
+              {(()=>{
+                const last = new Date(today.getFullYear(), today.getMonth()+1, 0).getDate();
+                const nextDay = Math.min(last, Math.max(today.getDate(), mistDeadline)+7);
+                const mk = d=>dkl(new Date(today.getFullYear(), today.getMonth(), d));
+                return (<>
+                  {mistDeadline<last&&nextDay<last&&(
+                    <button onClick={()=>setExtendedDeadline(mk(nextDay))}
+                      style={{...S.btn("primary"),padding:"5px 12px",fontSize:11}}>
+                      +1 Woche (bis {nextDay}.)
+                    </button>)}
+                  {mistDeadline<last&&(
+                    <button onClick={()=>setExtendedDeadline(mk(last))}
+                      style={{...S.btn("primary"),padding:"5px 12px",fontSize:11}}>
+                      Bis Monatsende
+                    </button>)}
+                </>);
+              })()}
             </div>
           </div>
 
@@ -2186,19 +2197,17 @@ export default function StallApp() {
   const applyDeadlineRow = (row) => {
     try {
       if(!row || !row.value) { setExtendedDeadlineRaw(null); return; }
-      const {month, day} = JSON.parse(row.value);
-      setExtendedDeadlineRaw(month===currentMonthKey ? day : null); // auto-reset when month changes
+      const {month, until} = JSON.parse(row.value);
+      setExtendedDeadlineRaw(month===currentMonthKey && until ? until : null); // auto-reset when month changes
     } catch { setExtendedDeadlineRaw(null); }
   };
-  const setExtendedDeadline = async (val) => {
+  const setExtendedDeadline = async (val) => { // val = "YYYY-MM-DD" or null
+    const prev = extendedDeadline;
     setExtendedDeadlineRaw(val);
-    if(val===null) {
-      const {error} = await sb.from("app_settings").delete().eq("key","mist_deadline");
-      if(error) showToast("⚠️ Fehler: "+error.message,"#c0392b");
-    } else {
-      const {error} = await sb.from("app_settings").upsert({key:"mist_deadline", value:JSON.stringify({month:currentMonthKey, day:val})});
-      if(error) showToast("⚠️ Fehler: "+error.message,"#c0392b");
-    }
+    const {error} = val===null
+      ? await sb.from("app_settings").delete().eq("key","mist_deadline")
+      : await sb.from("app_settings").upsert({key:"mist_deadline", value:JSON.stringify({month:currentMonthKey, until:val})});
+    if(error){ setExtendedDeadlineRaw(prev); showToast("⚠️ Nicht gespeichert: "+error.message,"#c0392b"); }
   };
 
   const weekDates = getWeekDates(weekOffset);
@@ -2300,14 +2309,15 @@ export default function StallApp() {
   };
   const handleLogout = () => { setCurrentUser(null); setLoginStep("select"); setSelName(""); setPinInput(""); setTab("home"); };
 
-  const mistDeadline = extendedDeadline || 14;
+  const mistOpenUntil = extendedDeadline || `${currentMonthKey}-14`;
+  const mistDeadline = Number(mistOpenUntil.slice(8,10));
   const isMistLocked = (dayKey) => {
     if(isAdmin) return false;
     const [dy,dm] = dayKey.split("-").map(Number);
     const dayYM = dy*12+(dm-1);
     const nowYM = today.getFullYear()*12+today.getMonth();
     if(dayYM <= nowYM) return true;
-    if(dayYM === nowYM+1) return today.getDate() > mistDeadline;
+    if(dayYM === nowYM+1) return dkl(today) > mistOpenUntil;
     return true;
   };
 
@@ -2315,7 +2325,7 @@ export default function StallApp() {
     if(!currentUser) return;
     if(!isAdmin&&currentUser.id!==memberId) return;
     if(!isAdmin&&isMistLocked(dayKey)){
-      showToast(today.getDate()>mistDeadline?`🔒 Eintragungen nur bis zum ${mistDeadline}. des Monats möglich`:"🔒 Dieser Monat ist bereits gesperrt","#c0392b");
+      showToast(dkl(today)>mistOpenUntil?`🔒 Eintragungen nur bis zum ${mistDeadline}. des Monats möglich`:"🔒 Dieser Monat ist bereits gesperrt","#c0392b");
       return;
     }
     const daySlots=mistData[dayKey]||[]; const alreadyChecked=daySlots.includes(memberId);
