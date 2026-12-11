@@ -1703,7 +1703,7 @@ function MembersScreen({ currentUser, isAdmin, members, einstellerList, vacation
   );
 }
 
-function FinanzenScreen({ currentUser, isAdmin, members, finMonths, finAccounts, finViewMonth, finViewYear, setFinViewMonth, setFinViewYear, editFee, setEditFee, editPay, setEditPay, addExtra, setAddExtra, extraForm, setExtraForm, saveFinMonth, saveBaseFee, calcTotal, calcCarryover, getFinMonth, getBaseFee, showToast }) {
+function FinanzenScreen({ currentUser, isAdmin, members, finMonths, finAccounts, finViewMonth, finViewYear, setFinViewMonth, setFinViewYear, editFee, setEditFee, editPay, setEditPay, addExtra, setAddExtra, extraForm, setExtraForm, saveFinMonth, saveBaseFee, saveMonthBaseFee, calcTotal, calcCarryover, getFinMonth, getBaseFee, showToast }) {
   const einsteller   = members.filter(m=>m.type==="einsteller");
   const adminRbsAll  = members.filter(m=>m.type==="reitbeteiligung"&&members.find(a=>a.type==="admin"&&a.id===m.einstellerId));
   const viewMonth  = finViewMonth;
@@ -1736,12 +1736,13 @@ function FinanzenScreen({ currentUser, isAdmin, members, finMonths, finAccounts,
     setFinViewMonth(m); setFinViewYear(y);
   };
 
-  const handleSaveFee = async (memberId) => {
+  const handleSaveFee = async (memberId, scope="month") => {
     const fee = parseFloat(editFee[memberId]);
     if(isNaN(fee)) return;
-    await saveBaseFee(memberId, fee);
+    if(scope==="month") await saveMonthBaseFee(memberId, viewYear, viewMonth, fee);
+    else await saveBaseFee(memberId, fee);
     setEditFee(p=>({...p,[memberId]:undefined}));
-    showToast("💾 Grundgebühr gespeichert!");
+    showToast(scope==="month"?"💾 Grundgebühr nur für diesen Monat gespeichert!":"💾 Standard-Grundgebühr gespeichert!");
   };
 
   const handleSavePayment = async (memberId, directAmount) => {
@@ -1780,7 +1781,7 @@ function FinanzenScreen({ currentUser, isAdmin, members, finMonths, finAccounts,
   if(!isAdmin) {
     const m     = currentUser;
     const fm    = getFinMonth(m.id, viewYear, viewMonth);
-    const base  = getBaseFee(m.id);
+    const base  = getBaseFee(m.id, viewYear, viewMonth);
     const extras= fm.extras||[];
     const carry = calcCarryover(m.id, viewYear, viewMonth);
     const total = calcTotal(m.id, viewYear, viewMonth);
@@ -1904,7 +1905,7 @@ function FinanzenScreen({ currentUser, isAdmin, members, finMonths, finAccounts,
         </div>
       </div>
       {einsteller.map(m=>{
-        const fm=getFinMonth(m.id,viewYear,viewMonth); const base=getBaseFee(m.id);
+        const fm=getFinMonth(m.id,viewYear,viewMonth); const base=getBaseFee(m.id, viewYear, viewMonth);
         const extras=fm.extras||[]; const carry=calcCarryover(m.id,viewYear,viewMonth);
         const total=calcTotal(m.id,viewYear,viewMonth); const paid=fm.payment!==null&&fm.payment!==undefined;
         const diff=paid?Number((fm.payment-total).toFixed(2)):null;
@@ -1929,7 +1930,8 @@ function FinanzenScreen({ currentUser, isAdmin, members, finMonths, finAccounts,
               {editingFee
                 ? <div style={{...S.row,gap:6}}>
                     <input style={{...S.input,width:80,marginBottom:0,padding:"4px 8px",fontSize:12}} type="number" step="0.50" value={editFee[m.id]} onChange={e=>setEditFee(p=>({...p,[m.id]:e.target.value}))}/>
-                    <button style={{...S.btn("primary"),padding:"4px 10px",fontSize:11}} onClick={()=>handleSaveFee(m.id)}>OK</button>
+                    <button style={{...S.btn("primary"),padding:"4px 10px",fontSize:11}} onClick={()=>handleSaveFee(m.id,"month")}>Nur dieser Monat</button>
+                    <button style={{...S.btn("light"),padding:"4px 8px",fontSize:11}} onClick={()=>handleSaveFee(m.id,"default")}>Standard</button>
                     <button style={{...S.btn("light"),padding:"4px 8px",fontSize:11}} onClick={()=>setEditFee(p=>({...p,[m.id]:undefined}))}>✕</button>
                   </div>
                 : <div style={{...S.row,gap:8}}>
@@ -2028,7 +2030,7 @@ function FinanzenScreen({ currentUser, isAdmin, members, finMonths, finAccounts,
           </div>
         </div>
         {adminRbsAll.map(m=>{
-          const fm=getFinMonth(m.id,viewYear,viewMonth); const base=getBaseFee(m.id);
+          const fm=getFinMonth(m.id,viewYear,viewMonth); const base=getBaseFee(m.id, viewYear, viewMonth);
           const extras=fm.extras||[]; const carry=calcCarryover(m.id,viewYear,viewMonth);
           const total=calcTotal(m.id,viewYear,viewMonth); const paid=fm.payment!==null&&fm.payment!==undefined;
           const diff=paid?Number((fm.payment-total).toFixed(2)):null;
@@ -2053,7 +2055,8 @@ function FinanzenScreen({ currentUser, isAdmin, members, finMonths, finAccounts,
                 {editingFee
                   ? <div style={{...S.row,gap:6}}>
                       <input style={{...S.input,width:80,marginBottom:0,padding:"4px 8px",fontSize:12}} type="number" step="0.50" value={editFee[m.id]} onChange={e=>setEditFee(p=>({...p,[m.id]:e.target.value}))}/>
-                      <button style={{...S.btn("primary"),padding:"4px 10px",fontSize:11}} onClick={()=>handleSaveFee(m.id)}>OK</button>
+                      <button style={{...S.btn("primary"),padding:"4px 10px",fontSize:11}} onClick={()=>handleSaveFee(m.id,"month")}>Nur dieser Monat</button>
+                      <button style={{...S.btn("light"),padding:"4px 8px",fontSize:11}} onClick={()=>handleSaveFee(m.id,"default")}>Standard</button>
                       <button style={{...S.btn("light"),padding:"4px 8px",fontSize:11}} onClick={()=>setEditFee(p=>({...p,[m.id]:undefined}))}>✕</button>
                     </div>
                   : <div style={{...S.row,gap:8}}>
@@ -2244,7 +2247,7 @@ export default function StallApp() {
 
       const { data: fmRows } = await sb.from("finance_months").select("*");
       const fmObj = {};
-      (fmRows||[]).forEach(r=>{ fmObj[r.member_id+"_"+r.month]={id:r.id,extras:r.extras||[],payment:r.payment,carryover:r.carryover||0,notes:r.notes||""}; });
+      (fmRows||[]).forEach(r=>{ fmObj[r.member_id+"_"+r.month]={id:r.id,extras:r.extras||[],payment:r.payment,carryover:r.carryover||0,notes:r.notes||"",baseFee:(r.base_fee===null||r.base_fee===undefined)?null:Number(r.base_fee)}; });
       setFinMonths(fmObj);
 
       const visitResult = await sb.from("rb_visits").select("*").order("date");
@@ -2442,15 +2445,23 @@ export default function StallApp() {
   };
 
   const fmKey       = (memberId,year,month) => memberId+"_"+year+"-"+String(month+1).padStart(2,"0");
-  const getFinMonth = (memberId,year,month) => finMonths[fmKey(memberId,year,month)]||{extras:[],payment:null,carryover:0,notes:""};
-  const getBaseFee  = (memberId) => finAccounts[memberId]?.baseFee||0;
+  const getFinMonth = (memberId,year,month) => finMonths[fmKey(memberId,year,month)]||{extras:[],payment:null,carryover:0,notes:"",baseFee:null};
+  const getDefaultBaseFee = (memberId) => finAccounts[memberId]?.baseFee||0;
+  // Monatsspezifische Grundgebühr (Override) hat Vorrang vor der Standard-Grundgebühr
+  const getBaseFee  = (memberId, year, month) => {
+    if(year!==undefined && month!==undefined){
+      const o = finMonths[fmKey(memberId,year,month)]?.baseFee;
+      if(o!==null && o!==undefined) return Number(o);
+    }
+    return getDefaultBaseFee(memberId);
+  };
   const calcCarryoverRaw = (memberId, year, month) => {
     try {
       let pm = month - 1, py = year;
       if(pm < 0) { pm = 11; py--; }
       const prevFm = getFinMonth(memberId, py, pm);
       if(prevFm.payment === null || prevFm.payment === undefined) return 0;
-      const prevBase = getBaseFee(memberId);
+      const prevBase = getBaseFee(memberId, py, pm);
       const prevExtras = (prevFm.extras||[]).reduce((a,e)=>a+Number(e.amount||0),0);
       const prevTotal = prevBase + prevExtras;
       return Number((prevTotal - Number(prevFm.payment)).toFixed(2));
@@ -2469,7 +2480,7 @@ export default function StallApp() {
       const prevFm = getFinMonth(memberId, py, pm);
       if(prevFm.payment === null || prevFm.payment === undefined) return 0;
       // Use prev month's stored carryover + extras + basefee to reconstruct prev total
-      const prevBase    = getBaseFee(memberId);
+      const prevBase    = getBaseFee(memberId, py, pm);
       const prevExtras  = (prevFm.extras||[]).reduce((a,e)=>a+Number(e.amount||0),0);
       const prevCarry   = Number(prevFm.carryover||0);
       const prevTotal   = prevBase + prevExtras + prevCarry;
@@ -2477,7 +2488,7 @@ export default function StallApp() {
     } catch(e) { return 0; }
   };
   const calcTotal   = (memberId,year,month) => {
-    const fm=getFinMonth(memberId,year,month); const base=getBaseFee(memberId);
+    const fm=getFinMonth(memberId,year,month); const base=getBaseFee(memberId,year,month);
     const extras=(fm.extras||[]).reduce((a,e)=>a+Number(e.amount),0);
     const carry=calcCarryover(memberId,year,month);
     return base+extras+carry;
@@ -2485,13 +2496,24 @@ export default function StallApp() {
   const saveFinMonth = async (memberId,year,month,data) => {
     const key=fmKey(memberId,year,month); const mon=year+"-"+String(month+1).padStart(2,"0");
     const existing=finMonths[key];
-    const row={member_id:memberId,month:mon,extras:"extras" in data?data.extras:(existing?.extras??[]),payment:"payment" in data?data.payment:(existing?.payment??null),carryover:"carryover" in data?data.carryover:(existing?.carryover??0),notes:"notes" in data?data.notes:(existing?.notes??"")};
+    const row={member_id:memberId,month:mon,extras:"extras" in data?data.extras:(existing?.extras??[]),payment:"payment" in data?data.payment:(existing?.payment??null),carryover:"carryover" in data?data.carryover:(existing?.carryover??0),notes:"notes" in data?data.notes:(existing?.notes??""),base_fee:"baseFee" in data?data.baseFee:(existing?.baseFee??null)};
     setFinMonths(prev=>({...prev,[key]:{...existing,...data}}));
     if(existing?.id) await sb.from("finance_months").update(row).eq("id",existing.id);
     else { const newRow={...row,id:Date.now()}; setFinMonths(prev=>({...prev,[key]:{...newRow}})); await sb.from("finance_months").insert(newRow); }
   };
+  const saveMonthBaseFee = async (memberId,year,month,fee) => saveFinMonth(memberId,year,month,{baseFee:fee});
   const saveBaseFee = async (memberId,fee) => {
     const existing=finAccounts[memberId];
+    // Bestehende Monate ohne eigenen Wert einfrieren, damit sich Vergangenheit nicht ändert
+    const oldFee = getDefaultBaseFee(memberId);
+    if(oldFee!==fee){
+      for(const [key,fm] of Object.entries(finMonths)){
+        if(key.startsWith(memberId+"_") && (fm.baseFee===null||fm.baseFee===undefined) && fm.id){
+          const [y,mo]=key.slice(String(memberId).length+1).split("-").map(Number);
+          await saveFinMonth(memberId,y,mo-1,{baseFee:oldFee});
+        }
+      }
+    }
     setFinAccounts(prev=>({...prev,[memberId]:{...prev[memberId],baseFee:fee}}));
     if(existing?.id) await sb.from("finance_accounts").update({base_fee:fee}).eq("id",existing.id);
     else { const row={id:Date.now(),member_id:memberId,base_fee:fee}; setFinAccounts(prev=>({...prev,[memberId]:{id:row.id,baseFee:fee}})); await sb.from("finance_accounts").insert(row); }
@@ -2561,7 +2583,7 @@ export default function StallApp() {
 
   // Shared props bundles
   const commonProps = { currentUser, isAdmin, members, vacations, einstellerList, showToast };
-  const finHelpers  = { calcTotal, calcCarryover, getFinMonth, getBaseFee, saveFinMonth, saveBaseFee };
+  const finHelpers  = { calcTotal, calcCarryover, getFinMonth, getBaseFee, saveFinMonth, saveBaseFee, saveMonthBaseFee };
 
   return (
     <div style={S.root}>
